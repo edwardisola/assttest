@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini Arcade</title>
+<style>
+  :root { --bg:#f6f7fb; --card:#fff; --ink:#1d2333; --muted:#6b7385; --accent:#4f6bed; --good:#2e9d5b; --bad:#d64545; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14161d; --card:#1f2230; --ink:#e8eaf2; --muted:#9aa1b5; --accent:#7b93ff; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+  header { text-align:center; padding:24px 16px 8px; }
+  h1 { margin:0; font-size:1.8rem; }
+  nav { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; padding:12px 16px; }
+  nav button, .btn { border:0; border-radius:8px; padding:10px 14px; font-size:1rem; cursor:pointer; background:var(--card); color:var(--ink); box-shadow:0 1px 3px #0002; }
+  nav button.active, .btn.primary { background:var(--accent); color:#fff; }
+  main { max-width:560px; margin:0 auto; padding:16px; }
+  .game { display:none; background:var(--card); border-radius:12px; padding:20px; box-shadow:0 2px 8px #0002; text-align:center; }
+  .game.active { display:block; }
+  .msg { min-height:1.5em; margin:12px 0; color:var(--muted); }
+  input { padding:10px; font-size:1rem; border-radius:8px; border:1px solid var(--muted); width:120px; background:var(--bg); color:var(--ink); }
+  #reactBox { height:180px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:1.2rem; color:#fff; background:var(--accent); cursor:pointer; user-select:none; }
+  .grid { display:grid; gap:8px; margin:12px auto; }
+  #memGrid { grid-template-columns:repeat(4,1fr); max-width:320px; }
+  .card { aspect-ratio:1; border-radius:8px; font-size:1.8rem; display:flex; align-items:center; justify-content:center; cursor:pointer; background:var(--accent); color:transparent; }
+  .card.up, .card.done { background:var(--bg); color:var(--ink); }
+  .card.done { opacity:.5; cursor:default; }
+  #moleGrid { grid-template-columns:repeat(3,1fr); max-width:300px; }
+  .hole { aspect-ratio:1; border-radius:50%; background:var(--bg); font-size:2.2rem; display:flex; align-items:center; justify-content:center; cursor:pointer; user-select:none; }
+  .rps { font-size:2rem; padding:10px 18px; }
+</style>
+</head>
+<body>
+<header><h1>🎮 Mini Arcade</h1><p style="color:var(--muted);margin:6px 0 0">Five tiny games. Pick one.</p></header>
+<nav id="nav">
+  <button data-g="react" class="active">Reaction</button>
+  <button data-g="guess">Guess</button>
+  <button data-g="memory">Memory</button>
+  <button data-g="mole">Whack</button>
+  <button data-g="rps">Rock Paper Scissors</button>
+</nav>
+<main>
+  <!-- 1. Reaction time -->
+  <section class="game active" id="react">
+    <h2>Reaction Time</h2>
+    <div id="reactBox">Click to start</div>
+    <p class="msg" id="reactMsg">Wait for green, then click as fast as you can.</p>
+  </section>
+
+  <!-- 2. Number guess -->
+  <section class="game" id="guess">
+    <h2>Guess the Number</h2>
+    <p>I'm thinking of a number from 1 to 100.</p>
+    <input id="guessIn" type="number" min="1" max="100"> <button class="btn primary" id="guessBtn">Guess</button>
+    <p class="msg" id="guessMsg"></p>
+    <button class="btn" id="guessReset">New number</button>
+  </section>
+
+  <!-- 3. Memory match -->
+  <section class="game" id="memory">
+    <h2>Memory Match</h2>
+    <div class="grid" id="memGrid"></div>
+    <p class="msg" id="memMsg"></p>
+    <button class="btn" id="memReset">Shuffle</button>
+  </section>
+
+  <!-- 4. Whack-a-critter -->
+  <section class="game" id="mole">
+    <h2>Whack the Critter</h2>
+    <div class="grid" id="moleGrid"></div>
+    <p class="msg" id="moleMsg">20 seconds. Hit as many as you can.</p>
+    <button class="btn primary" id="moleStart">Start</button>
+  </section>
+
+  <!-- 5. Rock paper scissors -->
+  <section class="game" id="rps">
+    <h2>Rock Paper Scissors</h2>
+    <div>
+      <button class="btn rps" data-m="0">✊</button>
+      <button class="btn rps" data-m="1">✋</button>
+      <button class="btn rps" data-m="2">✌️</button>
+    </div>
+    <p class="msg" id="rpsMsg">Make your move.</p>
+    <p id="rpsScore">You 0 – 0 CPU</p>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// Navigation
+$('nav').addEventListener('click', e => {
+  const g = e.target.dataset.g; if (!g) return;
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b === e.target));
+  document.querySelectorAll('.game').forEach(s => s.classList.toggle('active', s.id === g));
+});
+
+// 1. Reaction
+let rState = 'idle', rTimer, rStart, rBest = null;
+$('reactBox').addEventListener('click', () => {
+  const box = $('reactBox');
+  if (rState === 'idle' || rState === 'done') {
+    rState = 'wait'; box.style.background = 'var(--bad)'; box.textContent = 'Wait…';
+    rTimer = setTimeout(() => { rState = 'go'; box.style.background = 'var(--good)'; box.textContent = 'CLICK!'; rStart = performance.now(); }, 1000 + Math.random() * 3000);
+  } else if (rState === 'wait') {
+    clearTimeout(rTimer); rState = 'done'; box.style.background = 'var(--accent)'; box.textContent = 'Too early! Click to retry';
+  } else if (rState === 'go') {
+    const t = Math.round(performance.now() - rStart);
+    rBest = rBest === null ? t : Math.min(rBest, t);
+    rState = 'done'; box.style.background = 'var(--accent)'; box.textContent = t + ' ms — click to retry';
+    $('reactMsg').textContent = 'Best: ' + rBest + ' ms';
+  }
+});
+
+// 2. Guess
+let target, tries;
+function newGuess() { target = 1 + Math.floor(Math.random() * 100); tries = 0; $('guessMsg').textContent = ''; $('guessIn').value = ''; }
+function doGuess() {
+  const v = +$('guessIn').value; if (!v) return; tries++;
+  $('guessMsg').textContent = v === target ? `🎉 Got it in ${tries} tries!` : v < target ? 'Higher ⬆️' : 'Lower ⬇️';
+}
+$('guessBtn').onclick = doGuess;
+$('guessIn').addEventListener('keydown', e => e.key === 'Enter' && doGuess());
+$('guessReset').onclick = newGuess; newGuess();
+
+// 3. Memory
+let open = [], matched = 0, moves = 0, lock = false;
+function newMemory() {
+  const icons = ['🍎','🚀','🐱','🎈','🌵','⚽','🎲','🍩'];
+  const deck = [...icons, ...icons].sort(() => Math.random() - .5);
+  open = []; matched = 0; moves = 0; lock = false; $('memMsg').textContent = '';
+  $('memGrid').innerHTML = '';
+  deck.forEach(ic => {
+    const c = document.createElement('div'); c.className = 'card'; c.textContent = ic;
+    c.onclick = () => {
+      if (lock || c.classList.contains('up') || c.classList.contains('done')) return;
+      c.classList.add('up'); open.push(c);
+      if (open.length === 2) {
+        moves++; const [a, b] = open;
+        if (a.textContent === b.textContent) {
+          a.classList.add('done'); b.classList.add('done'); open = []; matched++;
+          if (matched === 8) $('memMsg').textContent = `🎉 Done in ${moves} moves!`;
+        } else {
+          lock = true;
+          setTimeout(() => { a.classList.remove('up'); b.classList.remove('up'); open = []; lock = false; }, 700);
+        }
+      }
+    };
+    $('memGrid').appendChild(c);
+  });
+}
+$('memReset').onclick = newMemory; newMemory();
+
+// 4. Whack
+const holes = [];
+for (let i = 0; i < 9; i++) {
+  const h = document.createElement('div'); h.className = 'hole';
+  h.onclick = () => { if (h.textContent) { mScore++; h.textContent = ''; $('moleMsg').textContent = 'Score: ' + mScore; } };
+  holes.push(h); $('moleGrid').appendChild(h);
+}
+let mScore = 0, mPop, mEnd;
+$('moleStart').onclick = () => {
+  clearInterval(mPop); clearTimeout(mEnd); mScore = 0; $('moleMsg').textContent = 'Score: 0';
+  mPop = setInterval(() => {
+    holes.forEach(h => h.textContent = '');
+    holes[Math.floor(Math.random() * 9)].textContent = '🐹';
+  }, 750);
+  mEnd = setTimeout(() => { clearInterval(mPop); holes.forEach(h => h.textContent = ''); $('moleMsg').textContent = `Time! Final score: ${mScore}`; }, 20000);
+};
+
+// 5. RPS
+const moves3 = ['✊','✋','✌️']; let you = 0, cpu = 0;
+document.querySelectorAll('.rps').forEach(b => b.onclick = () => {
+  const p = +b.dataset.m, c = Math.floor(Math.random() * 3), r = (p - c + 3) % 3;
+  if (r === 1) you++; if (r === 2) cpu++;
+  $('rpsMsg').textContent = `${moves3[p]} vs ${moves3[c]} — ` + ['Draw', 'You win!', 'CPU wins'][r];
+  $('rpsScore').textContent = `You ${you} – ${cpu} CPU`;
+});
+</script>
+</body>
+</html>
